@@ -1,0 +1,6 @@
+import type { Bed } from './types';
+export const money = (value: unknown) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value ?? 0));
+export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+export const initials = (s: string) => s.trim().split(/\s+/).slice(0, 2).map(x => x[0]?.toUpperCase()).join('');
+export function occupancy(beds: Bed[]) { const occupied = beds.filter(b => b.tenant_id !== null).length; return { total: beds.length, occupied, empty: beds.length - occupied, percent: beds.length ? Math.round(occupied / beds.length * 100) : 0 }; }
+export function filterBeds(beds: Bed[], building: string, floor: string, search: string, status: string) { const q = search.trim().toLowerCase(); return beds.filter(b => (!building || String(b.building_id) === building) && (!floor || String(b.floor_id) === floor) && (!q || [b.name, b.room, b.building, b.floor, b.tenant_name ?? ''].join(' ').toLowerCase().includes(q)) && (status === 'all' || (status === 'occupied' ? b.tenant_id !== null : status === 'vacant' ? b.tenant_id === null : b.billing_status === status))); }

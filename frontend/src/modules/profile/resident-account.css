@@ -1,0 +1,115 @@
+/* Scoped to the tenant account; owner and manager pages keep their existing styles. */
+.resident-account-page {
+    --ra-accent: color-mix(in srgb, var(--brand) 55%, #176b60);
+    --ra-accent-soft: color-mix(in srgb, var(--ra-accent) 9%, var(--surface));
+    width: 100%;
+    max-width: 1120px;
+    margin-inline: auto;
+    min-width: 0;
+}
+html[data-theme='dark'] .resident-account-page {
+    --ra-accent: color-mix(in srgb, var(--brand) 45%, #b4e1d7);
+}
+.resident-account-page .page-heading { margin-bottom: 24px; }
+.resident-account-page .page-heading h1 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.035em; }
+.ra-layout { display: grid; grid-template-columns: minmax(250px, 310px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ra-summary { display: grid; gap: 16px; min-width: 0; }
+.resident-account-page .ra-identity, .resident-account-page .ra-progress-card, .resident-account-page .ra-content {
+    margin: 0; border-radius: 14px; box-shadow: none; min-width: 0;
+}
+.resident-account-page .ra-identity, .resident-account-page .ra-progress-card { padding: 22px; }
+.ra-identity-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ra-avatar { display: grid; place-items: center; width: 68px; height: 68px; border: 1px solid color-mix(in srgb, var(--ra-accent) 18%, var(--line)); border-radius: 50%; background: var(--ra-accent-soft); color: var(--ra-accent); font-size: 23px; font-weight: 700; }
+.ra-resident-tag { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.ra-identity h2 { font-size: 22px; font-weight: 700; margin: 15px 0 5px; overflow-wrap: anywhere; }
+.ra-phone { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.ra-room { display: flex; align-items: flex-start; gap: 11px; padding: 14px 0; margin-top: 18px; border-top: 1px solid var(--line); }
+.ra-room > div { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.ra-caption, .ra-room small { color: var(--muted); font-size: 12px; }
+.ra-room strong { font-size: 13px; line-height: 1.4; font-weight: 650; }
+.ra-icon-tile { width: 40px; height: 40px; border-radius: 10px; background: var(--ra-accent-soft); color: var(--ra-accent); display: grid; place-items: center; flex: 0 0 auto; }
+.ra-member-since { border-top: 1px solid var(--line); padding-top: 13px; display: flex; gap: 10px; justify-content: space-between; font-size: 12px; }
+.ra-member-since span { color: var(--muted); }
+.ra-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ra-progress-heading h2 { font-size: 15px; font-weight: 700; letter-spacing: -.015em; }
+.ra-progress-heading p { font-size: 12px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+.ra-progress-ring { display: grid; place-items: center; border-radius: 50%; width: 62px; height: 62px; flex: 0 0 auto; }
+.ra-progress-ring > span { display: grid; place-items: center; border-radius: 50%; width: 50px; height: 50px; background: var(--surface); font-size: 14px; font-weight: 700; }
+.ra-checklist { display: grid; gap: 12px; margin: 20px 0; }
+.ra-checklist > div { display: flex; gap: 9px; align-items: center; font-size: 12px; }
+.ra-check-done svg { color: #15803d; }
+.ra-check-missing svg { color: var(--muted); }
+.ra-check-missing span { color: var(--muted); }
+.ra-deadline { display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 13px; margin-bottom: 13px; }
+.ra-overdue { color: #b45309; }
+html[data-theme='dark'] .ra-overdue { color: #f5bd74; }
+html[data-theme='dark'] .ra-check-done svg { color: #86d5a5; }
+.ra-continue { width: 100%; justify-content: space-between; }
+.ra-footnote { font-size: 11px; color: var(--muted); line-height: 1.65; margin-top: 10px; }
+.resident-account-page .ra-content { padding: 0; overflow: hidden; }
+.ra-tabs { display: flex; padding: 0 20px; gap: 22px; border-bottom: 1px solid var(--line); }
+.ra-tab { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 17px 0 15px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.ra-tab:hover { color: var(--text); }
+.ra-tab.active { color: var(--ra-accent); border-bottom-color: var(--ra-accent); }
+.ra-tab-content { padding: 24px; animation: ra-reveal .2s ease-out both; }
+@keyframes ra-reveal { from { opacity: .65; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+.ra-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.ra-section-heading h2 { font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.ra-section-heading p { font-size: 13px; line-height: 1.5; color: var(--muted); margin-top: 4px; }
+.ra-section-heading .btn { min-height: 36px; padding: 7px 13px; }
+.ra-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 19px 22px; }
+.ra-detail { min-width: 0; display: grid; gap: 5px; }
+.ra-detail dt { color: var(--muted); font-size: 12px; }
+.ra-detail dd { font-size: 14px; font-weight: 600; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ra-detail dd.ra-missing { color: var(--muted); font-weight: 400; font-size: 13px; }
+.ra-contact-details { margin-bottom: 20px; }
+.ra-detail-group { border-top: 1px solid var(--line); padding: 17px 0; }
+.ra-detail-group h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; letter-spacing: 0; margin-bottom: 13px; }
+.ra-detail-group h3 svg { color: var(--ra-accent); }
+.ra-privacy { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.55; background: var(--surface2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 8px; }
+.ra-privacy svg { flex: 0 0 auto; margin-top: 1px; }
+.ra-doc-list { display: grid; gap: 12px; margin: 0 0 18px; }
+.ra-doc { display: flex; align-items: flex-start; gap: 12px; padding: 15px; border-radius: 10px; border: 1px solid var(--line); }
+.ra-doc-info { flex: 1 1 120px; min-width: 0; display: grid; justify-items: start; gap: 5px; overflow-wrap: anywhere; }
+.ra-doc-info h3, .ra-security-row h3 { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.ra-doc-info small, .ra-doc-info p, .ra-security-row p { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.ra-doc-status { padding: 4px 7px; font-size: 11px; font-weight: 600; border-radius: 5px; color: var(--muted); background: var(--surface2); border: 1px solid var(--line); }
+.ra-doc-status.verified { color: #15803d; }
+.ra-doc-status.submitted { color: #a16207; }
+.ra-doc-status.rejected { color: #b91c1c; }
+html[data-theme='dark'] .ra-doc-status.verified { color: #86d5a5; }
+html[data-theme='dark'] .ra-doc-status.submitted { color: #f5bd74; }
+html[data-theme='dark'] .ra-doc-status.rejected { color: #fca5a5; }
+.ra-doc-actions { display: flex; align-items: center; gap: 5px; }
+.ra-doc-actions .btn { min-height: 36px; padding: 7px 10px; }
+.ra-download { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: var(--muted); }
+.ra-download:hover { background: var(--soft); }
+.ra-security-row { display: flex; align-items: center; gap: 12px; padding: 18px 0; border-top: 1px solid var(--line); }
+.ra-security-row > div { flex: 1; min-width: 0; }
+.ra-security-row p { margin-top: 4px; }
+.ra-pin-form { max-width: 420px; padding: 15px; background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 18px; }
+.ra-install-action { margin-left: 52px; }
+.ra-skeleton { height: 380px; border-radius: 14px; }
+@media (max-width: 1100px) { .ra-layout { grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); gap: 14px; } .ra-tabs { gap: 15px; padding: 0 16px; } .ra-tab-content { padding: 20px; } }
+@media (max-width: 900px) { .ra-layout { grid-template-columns: minmax(0, 1fr); } .ra-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+@media (max-width: 580px) {
+    .resident-account-page .page-heading { margin-bottom: 16px; }
+    .ra-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .resident-account-page .ra-identity, .resident-account-page .ra-progress-card { padding: 17px; }
+    .ra-avatar { width: 52px; height: 52px; font-size: 19px; }
+    .ra-identity h2 { font-size: 20px; margin-top: 10px; }
+    .ra-room { margin-top: 12px; padding: 12px 0; }
+    .ra-checklist { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; margin: 15px 0; }
+    .ra-checklist > div { align-items: flex-start; }
+    .ra-checklist svg { flex-shrink: 0; }
+    .ra-tabs { gap: 0; padding: 0 8px; }
+    .ra-tab { flex: 1 1 0; flex-direction: column; gap: 5px; padding: 12px 3px 10px; font-size: 11px; white-space: normal; text-align: center; }
+    .ra-tab-content { padding: 16px; }
+    .ra-detail-grid { gap: 14px 12px; }
+    .ra-detail dd { font-size: 13px; }
+    .ra-doc { flex-wrap: wrap; padding: 12px; }
+    .ra-doc-actions { margin-left: auto; }
+    .ra-security-row { flex-wrap: wrap; }
+    .ra-security-row .btn { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .ra-tab-content { animation: none; } }

@@ -1,0 +1,3 @@
+import {describe,it,expect} from 'vitest';import {filterBeds,occupancy} from './utils';import type {Bed} from './types';
+const a:Bed={id:1,name:'A',monthly_rent:6500,room_id:1,room:'101',floor_id:1,floor:'Ground',building_id:1,building:'Oak',tenant_id:1,tenant_name:'Fictional Resident'};const b:Bed={...a,id:2,name:'B',tenant_id:null,tenant_name:null};
+describe('occupancy',()=>{it('counts real assigned beds',()=>expect(occupancy([a,b])).toEqual({total:2,occupied:1,empty:1,percent:50}));it('handles empty data',()=>expect(occupancy([]).percent).toBe(0));it('filters by tenant and vacancy',()=>{expect(filterBeds([a,b],'1','','fictional','occupied')).toEqual([a]);expect(filterBeds([a,b],'','','','vacant')).toEqual([b]);});});
