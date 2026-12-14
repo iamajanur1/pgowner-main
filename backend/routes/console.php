@@ -21,3 +21,6 @@ Schedule::command('pg:bill')->dailyAt('00:10')->timezone('Asia/Kolkata')->withou
 if (config('pg.backup_enabled')) {
     Schedule::command('pg:backup')->dailyAt('02:30')->timezone('Asia/Kolkata')->withoutOverlapping();
 }
+
+// Support synchronization and lightweight heartbeat (client installations only).
+Schedule::command('pg:support-sync')->everyFifteenMinutes()->withoutOverlapping(3);

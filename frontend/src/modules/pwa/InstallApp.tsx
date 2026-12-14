@@ -53,7 +53,7 @@ export function registerPwa() {
 
     window.addEventListener('appinstalled', () => {
         update({ prompt: null });
-        toast.success('Installation completed. Open PG Manager from your home screen.');
+        toast.success('Installation completed. Open PG Owner from your home screen.');
     });
 
     const onDisplayChange = () => update({ standalone: isStandalone() });
@@ -73,13 +73,12 @@ export function registerPwa() {
         update({ worker: 'active' });
     }).catch(error => {
         update({ worker: 'failed' });
-        console.warn('PG Manager service worker registration failed:', error);
+        console.warn('PG Owner service worker registration failed:', error);
     });
 }
 
-function localHttp() {
-    return location.protocol === 'http:'
-        && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+function insecureContext() {
+    return !window.isSecureContext;
 }
 
 export function InstallApp() {
@@ -114,13 +113,13 @@ export function InstallApp() {
     return (
         <div className="pwa-install">
             <Button type="button" kind="outline" icon={Download} disabled={busy} onClick={requestInstall}>
-                {busy ? 'Opening installer…' : 'Install app'}
+                {busy ? 'Opening installer…' : 'Install PG Owner'}
             </Button>
             {showHelp && (
                 <div className="pwa-help" role="status">
                     <div className="pwa-help-title"><Smartphone size={16} /> App installation</div>
-                    {localHttp() ? (
-                        <p>Use a trusted HTTPS address for a standalone Android app. Local HTTP may only create a browser shortcut, even with developer flags.</p>
+                    {insecureContext() ? (
+                        <p>Open a trusted HTTPS address without certificate warnings. Do not install or sign in through an untrusted connection.</p>
                     ) : install.worker === 'failed' || install.worker === 'unavailable' ? (
                         <p>App setup is unavailable. Check HTTPS and the service worker, then reload.</p>
                     ) : (

@@ -22,6 +22,7 @@ Route::prefix('api')->middleware(PrivateApi::class)->group(function () {
     Route::post('/logout', [Portal::class, 'logout']);
 
     Route::middleware(['auth:web', \App\Http\Middleware\ActiveAccount::class])->group(function () {
+        require __DIR__.'/software-support.php';
         Route::get('/tenant/profile', [ResidentProfileController::class, 'show']);
         Route::put('/tenant/profile', [ResidentProfileController::class, 'update']);
         Route::post('/tenant/profile/document', [ResidentProfileController::class, 'upload'])->middleware('throttle:15,1');

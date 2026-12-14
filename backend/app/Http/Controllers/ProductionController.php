@@ -15,43 +15,24 @@ class ProductionController
 
     public function manifest()
     {
-        $settings = DB::table('business_settings')->where('id', 1)->first();
-        $name = trim((string) ($settings?->name ?? 'PG Manager')) ?: 'PG Manager';
-        $accent = (string) ($settings?->accent ?? '#0f766e');
-        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $accent)) {
-            $accent = '#0f766e';
-        }
-
+        // Installed product identity is independent of the property's branding.
+        // Relative IDs and URLs keep each installation on its own origin.
         $icons = [
             ['src' => '/icons/pg-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
             ['src' => '/icons/pg-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
             ['src' => '/icons/pg-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
         ];
 
-        // Only advertise supported, square, public brand images. Keep default icons as fallbacks.
-        if ($settings?->logo_path && str_starts_with($settings->logo_path, '/branding/logos/')) {
-            $size = @getimagesize(public_path(ltrim($settings->logo_path, '/')));
-            if ($size && $size[0] === $size[1] && $size[0] >= 192
-                && in_array($size['mime'], ['image/png', 'image/jpeg', 'image/webp'], true)) {
-                array_unshift($icons, [
-                    'src' => $settings->logo_path,
-                    'sizes' => $size[0].'x'.$size[1],
-                    'type' => $size['mime'],
-                    'purpose' => 'any',
-                ]);
-            }
-        }
-
         return response()->json([
             'id' => '/',
             'start_url' => '/',
             'scope' => '/',
             'display' => 'standalone',
-            'name' => $name,
-            'short_name' => mb_substr($name, 0, 24),
+            'name' => 'PG Owner',
+            'short_name' => 'PG Owner',
             'description' => 'Property, rent and resident services.',
             'lang' => 'en-IN',
-            'theme_color' => $accent,
+            'theme_color' => '#0f766e',
             'background_color' => '#f4f7f8',
             'prefer_related_applications' => false,
             'icons' => $icons,
