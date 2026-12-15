@@ -2,6 +2,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\UpdatePackage;
+use App\Services\ReleaseAudience;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -29,10 +30,15 @@ final class UpdateRegistryController
         return ['id'=>$row->id,'version'=>$row->version,'from_version'=>$row->from_version,'from_versions'=>explode(',',$row->from_version),'title'=>$row->title,'notes'=>$row->notes,'category'=>$row->category,'bytes'=>$row->bytes,'sha256'=>$row->sha256];
     }
     private function eligible(object $row,object $c,string $version): bool {
-        return $row->status==='published' && UpdatePackage::eligible(['from'=>explode(',',$row->from_version),'audience'=>json_decode($row->audience,true)],$c->code,$version);
+        return $row->status==='published' && ReleaseAudience::allows(ReleaseAudience::signed($row), $c->code) && UpdatePackage::eligible(['from'=>explode(',',$row->from_version),'audience'=>json_decode($row->audience,true)],$c->code,$version);
     }
     public function index(): array {
         $releases=DB::table('central_releases')->latest('id')->limit(100)->get();
+        // Resolve only a short list preview; the full eligible audience is paginated separately.
+        $codes=$releases->flatMap(fn($row)=>array_slice(json_decode($row->audience,true)??[],0,5))->unique()->reject(fn($v)=>$v==='*')->values();
+        $names=DB::table('central_clients')->whereIn('code',$codes)->pluck('name','code');
+        foreach($releases as $row){$row->recipient_names=array_map(fn($code)=>['code'=>$code,'name'=>$names[$code]??$code],array_slice(array_values(array_filter(json_decode($row->audience,true)??[],fn($v)=>$v!=='*')),0,5));}
+
         $states=DB::table('central_update_states as s')->join('central_clients as c','c.id','=','s.client_id')->where('c.status','!=','deleted')->orderByDesc('s.last_seen_at')->limit(200)->get(['s.*','c.name','c.code','c.status as business_status']);
         return ['releases'=>$releases,'states'=>$states,'active_count'=>DB::table('central_clients')->where('status','active')->count(),'published_count'=>DB::table('central_releases')->where('status','published')->count()];
     }
@@ -52,23 +58,60 @@ final class UpdateRegistryController
                 abort_if(DB::table('central_releases')->where('version',$m['version'])->exists(),409,'Version already exists. Use a new version.');
                 // Content-addressed storage outside the document root. Never overwrite another release.
                 if(!is_file($path)&&!rename($tmp,$path))abort(500,'Cannot save package.');
-                $id=DB::table('central_releases')->insertGetId(['version'=>$m['version'],'from_version'=>implode(',',UpdatePackage::bases($m)),'title'=>$d['title'],'notes'=>$d['notes'],'category'=>$d['category'],'status'=>'draft','audience'=>json_encode($aud),'sha256'=>$sha,'bytes'=>filesize($path),'ticket_id'=>$d['ticket_id']??null,'created_at'=>now(),'updated_at'=>now()]);
+                $id=DB::table('central_releases')->insertGetId(['version'=>$m['version'],'from_version'=>implode(',',UpdatePackage::bases($m)),'title'=>$d['title'],'notes'=>$d['notes'],'category'=>$d['category'],'status'=>'draft','audience'=>json_encode($aud),'signed_audience'=>json_encode($aud),'sha256'=>$sha,'bytes'=>filesize($path),'ticket_id'=>$d['ticket_id']??null,'created_at'=>now(),'updated_at'=>now()]);
                 $this->audit($r,'release.created',$id);return ['id'=>$id];
             });
         }finally{if(is_file($tmp))unlink($tmp);}
     }
-    public function releaseStatus(Request $r,int $id): array {
-        $status=$r->validate(['status'=>'required|in:published,withdrawn'])['status'];
-        return DB::transaction(function()use($r,$id,$status){
+    public function audience(Request $r,int $id): array
+    {
+        $d=$r->validate(['q'=>'nullable|string|max:100','page'=>'nullable|integer|min:1']);
+        $row=$this->release($id);$signed=ReleaseAudience::signed($row);
+        $base=DB::table('central_clients as c')->leftJoin('central_update_states as s','s.client_id','=','c.id')->where('c.status','active');
+        if($signed!==['*'])$base->whereIn('c.code',$signed);
+        $total=(clone $base)->count();
+        $compatible=(clone $base)->whereIn('s.version',explode(',',$row->from_version))->count();
+        $unknown=(clone $base)->whereNull('s.version')->count();
+        if(!empty($d['q']))$base->where(fn($q)=>$q->where('c.name','like','%'.$d['q'].'%')->orWhere('c.code','like','%'.$d['q'].'%'));
+        $page=$base->orderBy('c.name')->orderBy('c.id')->paginate(25,['c.code','c.name','s.version']);
+        return ['signed'=>$signed,'effective'=>json_decode($row->audience,true),'active_count'=>$total,'compatible_count'=>$compatible,'unknown_count'=>$unknown,'clients'=>$page->toArray()];
+    }
+    public function releaseStatus(Request $r,int $id): array
+    {
+        $d=$r->validate(['status'=>'required|in:published,withdrawn','scope'=>'nullable|in:all,selected,exclusive,pilot','recipients'=>'nullable|array|max:5000','recipients.*'=>'required|string|distinct|regex:/^PG-[A-Z0-9]{10}$/D']);
+        return DB::transaction(function()use($r,$id,$d){
+            $status=$d['status'];
             $all=DB::table('central_releases')->orderBy('id')->lockForUpdate()->get();$row=$all->firstWhere('id',$id);abort_unless($row,404);
             abort_unless(($row->status==='draft'&&$status==='published')||($row->status==='published'&&$status==='withdrawn'),409,'Invalid release transition.');
+            $changes=['status'=>$status,'updated_at'=>now()];
             if($status==='published'){
-                abort_unless(is_file($this->packagePath($row->sha256))&&hash_equals($row->sha256,hash_file('sha256',$this->packagePath($row->sha256))),409,'Release file is missing or damaged.');
-                // Only one published next release per overlapping audience/base. Prevent ambiguous upgrade paths.
-                $aud=json_decode($row->audience,true);
+                $path=$this->packagePath($row->sha256);
+                abort_unless(is_file($path)&&hash_equals($row->sha256,hash_file('sha256',$path)),409,'Release file is missing or damaged.');
+                try {$manifest=UpdatePackage::inspect($path,config_path('pg-update-public.pub'));}catch(\Throwable $e){abort(422,'Release verification failed.');}
+                $signed=$manifest['audience'];
+                abort_unless($manifest['version']===$row->version&&UpdatePackage::bases($manifest)===explode(',',$row->from_version)&&$signed===ReleaseAudience::signed($row),409,'Stored release metadata does not match the signed package.');
+                try {$aud=ReleaseAudience::resolve($signed,$d['scope']??null,$d['recipients']??[],json_decode($row->audience,true),$row->category);}catch(\InvalidArgumentException $e){abort(422,$e->getMessage());}
+                if($aud!==['*']){
+                    $active=DB::table('central_clients')->whereIn('code',$aud)->where('status','active')->orderBy('id')->lockForUpdate()->pluck('code');
+                    abort_unless($active->count()===count($aud),422,'Every selected business must be active. Refresh the recipient list.');
+                }
                 foreach($all->where('status','published') as $other){if(!array_intersect(explode(',',$row->from_version),explode(',',$other->from_version)))continue;$oa=json_decode($other->audience,true);abort_if($aud===['*']||$oa===['*']||array_intersect($aud,$oa),409,'An overlapping upgrade from this version is already published. Withdraw it first or use a different base version.');}
+                $changes['signed_audience']=json_encode($signed);$changes['audience']=json_encode($aud);$changes['distribution_scope']=$d['scope']??($aud===['*']?'all':($row->category==='pilot'?'pilot':(count($aud)===1?'exclusive':'selected')));
             }
-            DB::table('central_releases')->where('id',$id)->update(['status'=>$status,'updated_at'=>now()]);$this->audit($r,'release.'.$status,$id);return ['ok'=>true];
+            DB::table('central_releases')->where('id',$id)->update($changes);$this->audit($r,'release.'.$status,$id);return ['ok'=>true];
+        });
+    }
+    public function catalogue(): array
+    {
+        return ['features'=>DB::table('central_feature_catalogue')->orderBy('title')->limit(500)->get(['module','title','description'])];
+    }
+    public function createCatalogue(Request $r): array
+    {
+        $d=$r->validate(['module'=>'required|string|max:64|regex:/^[a-z][a-z0-9_-]+$/|unique:central_feature_catalogue,module','title'=>'required|string|max:150','description'=>'nullable|string|max:500']);
+        return DB::transaction(function()use($r,$d){
+            abort_if(DB::table('central_feature_catalogue')->count()>=500,422,'Catalogue limit reached.');
+            $id=DB::table('central_feature_catalogue')->insertGetId($d+['created_at'=>now(),'updated_at'=>now()]);
+            $this->audit($r,'feature.catalogue.created',$id);return ['ok'=>true];
         });
     }
     public function check(Request $r): array {
@@ -76,7 +119,7 @@ final class UpdateRegistryController
         return DB::transaction(function()use($r,$d){$c=$this->authenticated($r);
             if(!empty($d['release_id'])){ $release=$this->release($d['release_id']);$aud=json_decode($release->audience,true);abort_unless($aud===['*']||in_array($c->code,$aud,true),403); }
             DB::table('central_update_states')->updateOrInsert(['client_id'=>$c->id],['version'=>$d['version'],'status'=>$d['status'],'release_id'=>$d['release_id']??null,'last_seen_at'=>now(),'message'=>$d['message']??null]);
-            $rows=DB::table('central_releases')->where('status','published')->orderBy('id')->get()->filter(fn($v)=>$this->eligible($v,$c,$d['version'])&&(!(bool)($d['pilot']??false)||json_decode($v->audience,true)!==['*']))->map(fn($v)=>$this->publicRelease($v))->values();
+            $rows=DB::table('central_releases')->where('status','published')->orderBy('id')->get()->filter(fn($v)=>$this->eligible($v,$c,$d['version'])&&(!(bool)($d['pilot']??false)||ReleaseAudience::signed($v)!==['*']))->map(fn($v)=>$this->publicRelease($v))->values();
             $features=DB::table('central_entitlements')->where('client_id',$c->id)->where('enabled',true)->get(['module','title','version']);
             return ['available'=>$rows,'entitlements'=>$features];
         });

@@ -28,7 +28,7 @@ export default function SoftwareUpdates(){
     if(state.isError)return <ErrorState error={state.error} retry={()=>void state.refetch()}/>;
     const s=state.data;const job=s.history[0];const working=job&&['queued','running'].includes(job.status);
     return <div className="pg-update-page">
-        <Header eyebrow="" title="Software updates" description="Keep your PG Owner app up to date." action={<Button kind="outline" icon={RefreshCw} disabled={busy||!s.configured||!!working} onClick={()=>void action('/updates/check')}>Check for updates</Button>}/>
+        <Header eyebrow="" title="Software updates" description="Your PG Owner app is ready for the future." action={<Button kind="outline" icon={RefreshCw} disabled={busy||!s.configured||!!working} onClick={()=>void action('/updates/check')}>Check for updates</Button>}/>
         {error&&<div className="form-error" role="alert">{error}</div>}
         <Panel className="pg-update-hero"><span className="pg-update-mark"><PackageCheck size={28}/></span><div><span className="pg-update-label">Installed version</span><h2>v{s.version}</h2><p>{!s.configured?'Updates are not connected to this installation.':working?'An update is being processed.':s.available.length?'A new version is ready.':s.error?'Update service unavailable.':s.checked_at?'You have no pending updates.':'Check for available updates.'}</p></div></Panel>
         {working&&<Panel><div className="pg-update-line"><Clock3 size={22}/><div><h3>{labels[job.status]}</h3><p>{job.message||'The server will start the update shortly.'}</p></div></div><p className="pg-update-muted">You may close this page. A temporary maintenance screen may appear.</p></Panel>}
