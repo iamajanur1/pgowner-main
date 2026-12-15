@@ -8,7 +8,7 @@ export type Scope = 'all' | 'selected' | 'exclusive' | 'pilot';
 type Recipient = { code: string; name: string; version: string | null };
 type Audience = { signed: string[]; effective: string[]; active_count: number; compatible_count: number; unknown_count: number; clients: {data:Recipient[]; current_page:number;last_page:number;total:number} };
 interface Props {
-    release: {id:number;title:string;version:string;from_version:string;category:string;audience:string};
+    release: {id:number;title:string;version:string;from_version:string;category:string;audience:string;distribution_scope?:string|null};
     onClose:()=>void; onPublished:()=>void;
 }
 const choices = [
@@ -19,8 +19,12 @@ const choices = [
 ] as const;
 export function ReleaseAudienceForm({release:r,onClose,onPublished}:Props) {
     const original:string[]=JSON.parse(r.audience);
-    const [scope,setScope]=useState<Scope>(r.category==='pilot'?'pilot':original[0]==='*'?'all':original.length===1?'exclusive':'selected');
-    const [selected,setSelected]=useState<string[]>(original[0]!=='*'&&original.length===1?original:[]);
+    const [scope,setScope]=useState<Scope>(()=>{
+        const saved=r.distribution_scope;
+        if(saved==='all'||saved==='selected'||saved==='exclusive'||saved==='pilot')return saved;
+        return r.category==='pilot'?'pilot':original[0]==='*'?'all':original.length===1?'exclusive':'selected';
+    });
+    const [selected,setSelected]=useState<string[]>(original[0]!=='*'?original:[]);
     const [known,setKnown]=useState<Record<string,Recipient>>({});
     const [search,setSearch]=useState('');const [term,setTerm]=useState('');const [page,setPage]=useState(1);
     const [busy,setBusy]=useState(false);const [error,setError]=useState('');

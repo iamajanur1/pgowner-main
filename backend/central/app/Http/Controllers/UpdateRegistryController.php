@@ -42,26 +42,65 @@ final class UpdateRegistryController
         $states=DB::table('central_update_states as s')->join('central_clients as c','c.id','=','s.client_id')->where('c.status','!=','deleted')->orderByDesc('s.last_seen_at')->limit(200)->get(['s.*','c.name','c.code','c.status as business_status']);
         return ['releases'=>$releases,'states'=>$states,'active_count'=>DB::table('central_clients')->where('status','active')->count(),'published_count'=>DB::table('central_releases')->where('status','published')->count()];
     }
-    public function upload(Request $r): array {
-        $d=$r->validate(['package'=>'required|string|max:34952536','title'=>'required|string|max:150','notes'=>'required|string|max:4000','category'=>['required',Rule::in(['bugfix','feature','security','major','pilot'])],'ticket_id'=>'nullable|integer|exists:central_support_tickets,id']);
-        $bytes=base64_decode($d['package'],true);abort_unless(is_string($bytes)&&strlen($bytes)<=UpdatePackage::LIMIT,422,'Invalid package or larger than 25 MB.');
-        $dir=storage_path('app/private/pg-releases');if(!is_dir($dir)&&!mkdir($dir,0700,true))abort(500,'Cannot create release storage.');
+    /** Verify using the same trusted key and bounded archive reader for preview and save. */
+    private function withVerifiedPackage(string $encoded, callable $callback): array
+    {
+        $bytes=base64_decode($encoded,true);
+        abort_unless(is_string($bytes)&&strlen($bytes)<=UpdatePackage::LIMIT,422,'Invalid package or larger than 25 MB.');
+        $dir=storage_path('app/private/pg-releases');
+        if(!is_dir($dir)&&!mkdir($dir,0700,true)&&!is_dir($dir))abort(500,'Cannot create release storage.');
         $tmp=tempnam($dir,'upload-');abort_unless($tmp!==false,500);chmod($tmp,0600);
         try {
             abort_unless(file_put_contents($tmp,$bytes)===strlen($bytes),500);unset($bytes);
-            try{$m=UpdatePackage::inspect($tmp,config_path('pg-update-public.pub'));}catch(\Throwable $e){abort(422,'Invalid or untrusted release package. '.$e->getMessage());}
-            $aud=$m['audience'];
-            if($aud!==['*'])abort_unless(DB::table('central_clients')->whereIn('code',$aud)->where('status','active')->count()===count($aud),422,'Every signed recipient must be an active registered business.');
-            if($d['category']==='pilot')abort_if($aud===['*'],422,'Pilot releases must target specific businesses.');
-            $sha=hash_file('sha256',$tmp);$path=$this->packagePath($sha);
-            return DB::transaction(function()use($r,$d,$m,$aud,$sha,$tmp,$path){
+            try {$manifest=UpdatePackage::inspect($tmp,config_path('pg-update-public.pub'));}
+            catch(\Throwable $e){abort(422,'Invalid or untrusted release package. '.$e->getMessage());}
+            return $callback($manifest,$tmp);
+        } finally {if(is_file($tmp))unlink($tmp);}
+    }
+
+    private function requireActiveRecipients(array $audience, bool $lock=false): void
+    {
+        if($audience===['*'])return;
+        $query=DB::table('central_clients')->whereIn('code',$audience)->where('status','active')->orderBy('id');
+        if($lock)$query->lockForUpdate();
+        abort_unless($query->pluck('code')->count()===count($audience),422,'Every signed or selected recipient must be an active registered business.');
+    }
+
+    public function preview(Request $r): array
+    {
+        $data=$r->validate(['package'=>'required|string|max:34952536']);
+        return $this->withVerifiedPackage($data['package'],function(array $manifest,string $tmp){
+            $signed=$manifest['audience'];$bases=UpdatePackage::bases($manifest);
+            $this->requireActiveRecipients($signed);
+            abort_if(DB::table('central_releases')->where('version',$manifest['version'])->exists(),409,'Version already exists. Open its existing release or create a new version.');
+            $query=DB::table('central_clients as c')->leftJoin('central_update_states as s','s.client_id','=','c.id')->where('c.status','active');
+            if($signed!==['*'])$query->whereIn('c.code',$signed);
+            $total=(clone $query)->count();
+            $compatible=(clone $query)->whereIn('s.version',$bases)->count();
+            // Bound preview response. Large registries can still publish globally; use a specifically signed list for selective distribution.
+            $clients=$query->orderBy('c.name')->orderBy('c.id')->limit(5000)->get(['c.code','c.name','s.version']);
+            return ['version'=>$manifest['version'],'from_version'=>implode(',',$bases),'signed'=>$signed,
+                'sha256'=>hash_file('sha256',$tmp),'active_count'=>$total,'compatible_count'=>$compatible,'clients'=>$clients,'truncated'=>$total>$clients->count()];
+        });
+    }
+
+    public function upload(Request $r): array {
+        $d=$r->validate(['package'=>'required|string|max:34952536','title'=>'required|string|max:150','notes'=>'required|string|max:4000','category'=>['required',Rule::in(['bugfix','feature','security','major','pilot'])],'ticket_id'=>'nullable|integer|exists:central_support_tickets,id',
+            'scope'=>'nullable|in:all,selected,exclusive,pilot','recipients'=>'nullable|array|max:5000','recipients.*'=>'required|string|distinct|regex:/^PG-[A-Z0-9]{10}$/D','preview_sha256'=>'nullable|string|regex:/^[a-f0-9]{64}$/D']);
+        return $this->withVerifiedPackage($d['package'],function(array $m,string $tmp)use($r,$d){
+            $signed=$m['audience'];$sha=hash_file('sha256',$tmp);$path=$this->packagePath($sha);
+            abort_if(isset($d['preview_sha256'])&&!hash_equals($sha,$d['preview_sha256']),422,'Package changed after verification. Choose it again.');
+            try {$aud=ReleaseAudience::resolve($signed,$d['scope']??null,$d['recipients']??[],$signed,$d['category']);}
+            catch(\InvalidArgumentException $e){abort(422,$e->getMessage());}
+            return DB::transaction(function()use($r,$d,$m,$signed,$aud,$sha,$tmp,$path){
                 abort_if(DB::table('central_releases')->where('version',$m['version'])->exists(),409,'Version already exists. Use a new version.');
-                // Content-addressed storage outside the document root. Never overwrite another release.
+                $this->requireActiveRecipients($signed,true);
+                if($aud!==$signed)$this->requireActiveRecipients($aud,true);
                 if(!is_file($path)&&!rename($tmp,$path))abort(500,'Cannot save package.');
-                $id=DB::table('central_releases')->insertGetId(['version'=>$m['version'],'from_version'=>implode(',',UpdatePackage::bases($m)),'title'=>$d['title'],'notes'=>$d['notes'],'category'=>$d['category'],'status'=>'draft','audience'=>json_encode($aud),'signed_audience'=>json_encode($aud),'sha256'=>$sha,'bytes'=>filesize($path),'ticket_id'=>$d['ticket_id']??null,'created_at'=>now(),'updated_at'=>now()]);
+                $id=DB::table('central_releases')->insertGetId(['version'=>$m['version'],'from_version'=>implode(',',UpdatePackage::bases($m)),'title'=>$d['title'],'notes'=>$d['notes'],'category'=>$d['category'],'status'=>'draft','audience'=>json_encode($aud),'signed_audience'=>json_encode($signed),'distribution_scope'=>$d['scope']??null,'sha256'=>$sha,'bytes'=>filesize($path),'ticket_id'=>$d['ticket_id']??null,'created_at'=>now(),'updated_at'=>now()]);
                 $this->audit($r,'release.created',$id);return ['id'=>$id];
             });
-        }finally{if(is_file($tmp))unlink($tmp);}
+        });
     }
     public function audience(Request $r,int $id): array
     {
@@ -96,7 +135,7 @@ final class UpdateRegistryController
                     abort_unless($active->count()===count($aud),422,'Every selected business must be active. Refresh the recipient list.');
                 }
                 foreach($all->where('status','published') as $other){if(!array_intersect(explode(',',$row->from_version),explode(',',$other->from_version)))continue;$oa=json_decode($other->audience,true);abort_if($aud===['*']||$oa===['*']||array_intersect($aud,$oa),409,'An overlapping upgrade from this version is already published. Withdraw it first or use a different base version.');}
-                $changes['signed_audience']=json_encode($signed);$changes['audience']=json_encode($aud);$changes['distribution_scope']=$d['scope']??($aud===['*']?'all':($row->category==='pilot'?'pilot':(count($aud)===1?'exclusive':'selected')));
+                $changes['signed_audience']=json_encode($signed);$changes['audience']=json_encode($aud);$changes['distribution_scope']=$d['scope']??$row->distribution_scope??($aud===['*']?'all':($row->category==='pilot'?'pilot':(count($aud)===1?'exclusive':'selected')));
             }
             DB::table('central_releases')->where('id',$id)->update($changes);$this->audit($r,'release.'.$status,$id);return ['ok'=>true];
         });

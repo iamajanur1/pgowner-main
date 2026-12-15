@@ -41,14 +41,18 @@ final class ReleaseAudienceTest extends TestCase
         $c['token']=$this->postJson('/api/central/admin/support/installations/'.$c['id'].'/token')->assertOk()->json('token');
         return $c;
     }
-    private function draft(array $audience):int
+    private function package(array $audience):string
     {
         $html='<html><body>Test build</body></html>';
         $manifest=json_encode(['format'=>1,'kind'=>'frontend','version'=>'1.0.2','from'=>'1.0.1','audience'=>$audience,'files'=>['index.html'=>['size'=>strlen($html),'sha256'=>hash('sha256',$html)]]],JSON_THROW_ON_ERROR);
         openssl_sign($manifest,$signature,$this->privateKey,OPENSSL_ALGO_SHA256);
         $path=$this->sandbox.'/fixture.zip';$zip=new \ZipArchive();$zip->open($path,\ZipArchive::CREATE|\ZipArchive::OVERWRITE);
         $zip->addFromString('manifest.json',$manifest);$zip->addFromString('signature.bin',$signature);$zip->addFromString('files/index.html',$html);$zip->close();
-        return $this->postJson('/api/central/admin/updates/release',['title'=>'Test release','notes'=>'Test only','category'=>'bugfix','package'=>base64_encode(file_get_contents($path))])->assertOk()->json('id');
+        return base64_encode(file_get_contents($path));
+    }
+    private function draft(array $audience):int
+    {
+        return $this->postJson('/api/central/admin/updates/release',['title'=>'Test release','notes'=>'Test only','category'=>'bugfix','package'=>$this->package($audience)])->assertOk()->json('id');
     }
     private function check(array $c,bool $pilot=false)
     {
@@ -57,6 +61,32 @@ final class ReleaseAudienceTest extends TestCase
     private function download(array $c,int $id)
     {
         return $this->postJson('/api/central/installations/updates/download/'.$id,['version'=>'1.0.1'],['X-PG-Client'=>$c['code'],'Authorization'=>'Bearer '.$c['token']]);
+    }
+    public function test_single_form_preview_does_not_create_draft_and_persists_narrowed_scope():void
+    {
+        $this->signIn();$a=$this->register('single-a');$b=$this->register('single-b');$c=$this->register('single-c');
+        $package=$this->package([$a['code'],$b['code']]);
+        $preview='/api/central/admin/updates/release/preview';
+        $upload='/api/central/admin/updates/release';
+        $this->postJson($preview,['package'=>base64_encode('not a zip')])->assertUnprocessable();
+        $response=$this->postJson($preview,['package'=>$package])->assertOk()->assertJsonPath('version','1.0.2')->assertJsonPath('from_version','1.0.1')->assertJsonPath('active_count',2)->assertJsonCount(2,'clients');
+        $this->assertDatabaseCount('central_releases',0);
+        $this->assertSame([],glob($this->sandbox.'/storage/app/private/pg-releases/upload-*'));
+        $data=['title'=>'Single form release','notes'=>'Test only','category'=>'bugfix','package'=>$package,'preview_sha256'=>$response->json('sha256'),'scope'=>'exclusive','recipients'=>[$a['code']]];
+        $this->postJson($upload,array_merge($data,['preview_sha256'=>str_repeat('0',64)]))->assertUnprocessable();
+        $this->postJson($upload,array_merge($data,['recipients'=>[$c['code']]]))->assertUnprocessable();
+        $this->assertDatabaseCount('central_releases',0);
+        $id=$this->postJson($upload,$data)->assertOk()->json('id');
+        $this->assertDatabaseHas('central_releases',['id'=>$id,'status'=>'draft','distribution_scope'=>'exclusive']);
+        $this->assertSame([$a['code']],json_decode(DB::table('central_releases')->where('id',$id)->value('audience'),true));
+        $this->assertSame([$a['code'],$b['code']],json_decode(DB::table('central_releases')->where('id',$id)->value('signed_audience'),true));
+        $this->check($a)->assertOk()->assertJsonCount(0,'available');
+        $this->postJson($preview,['package'=>$package])->assertConflict();
+        $this->postJson($upload,$data)->assertConflict();
+        $this->postJson($upload.'/'.$id.'/status',['status'=>'published','scope'=>'exclusive','recipients'=>[$a['code']]])->assertOk();
+        $this->check($a,true)->assertOk()->assertJsonCount(1,'available');
+        $this->check($b)->assertOk()->assertJsonCount(0,'available');
+        $this->download($c,$id)->assertNotFound();
     }
     public function test_signed_audience_can_be_narrowed_but_not_expanded():void
     {

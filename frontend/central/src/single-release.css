@@ -1,0 +1,14 @@
+/* The central release composer only. Existing owner and tenant styles are untouched. */
+.modal:has(.pg42-single-release){width:min(760px,calc(100vw - 32px));max-width:760px;}
+.pg42-single-release{gap:16px;}
+.pg42-release-fields{display:grid;gap:14px;border:0;padding:0;margin:0;min-width:0;}
+.pg42-package-status{display:flex;align-items:center;gap:12px;background:var(--surface-soft);border:1px solid var(--line);padding:13px;border-radius:12px;min-width:0;}
+.pg42-package-status>div{min-width:0;flex:1;}
+.pg42-package-status strong{font-size:15px;}
+.pg42-package-status.verified>svg{color:var(--accent);}
+.pg42-release-audience{display:grid;gap:12px;min-width:0;}
+.pg42-single-release .pg42-choice{min-height:58px;}
+.pg42-single-release .pg42-count{padding:12px;}
+.pg42-single-actions{position:sticky;bottom:-1px;z-index:1;background:var(--surface);padding:13px 0 2px;border-top:1px solid var(--line);justify-content:flex-end;}
+.pg42-single-actions .pg42-cancel{margin-right:auto;}
+@media(max-width:520px){.modal:has(.pg42-single-release){width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:16px;}.pg42-single-release .pg42-options{grid-template-columns:1fr 1fr;}.pg42-single-release .pg42-choice{padding:10px;gap:6px;min-height:66px;}.pg42-single-release .pg42-choice strong{font-size:13px;}.pg42-single-release .pg42-choice>svg:last-child:not(:first-child){display:none;}.pg42-single-actions .pg42-cancel{flex:0 0 100%;margin:0;}.pg42-single-actions .button{white-space:normal;}}
