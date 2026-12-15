@@ -10,7 +10,7 @@ final class SupportAdminController {
     private function audit(Request $r,string $action,int $id): void { DB::table('central_audit')->insert(['admin_id'=>$r->user()->id,'action'=>$action,'entity_id'=>$id,'created_at'=>now()]); }
     public function summary(): array {
         $counts=DB::table('central_support_tickets')->selectRaw("SUM(CASE WHEN last_client_event > admin_read_event THEN 1 ELSE 0 END) AS unread_count, SUM(CASE WHEN status NOT IN ('resolved','closed') THEN 1 ELSE 0 END) AS open_count, SUM(CASE WHEN priority = 'urgent' AND status NOT IN ('resolved','closed') THEN 1 ELSE 0 END) AS urgent_count")->first();
-        return ['unread'=>(int)$counts->unread_count,'open'=>(int)$counts->open_count,'urgent'=>(int)$counts->urgent_count,'online'=>DB::table('central_installations as i')->join('central_clients as c','c.id','=','i.client_id')->where('c.status','!=','archived')->whereNotNull('i.token_hash')->where('i.last_seen_at','>=',now()->subMinutes(35))->count()];
+        return ['unread'=>(int)$counts->unread_count,'open'=>(int)$counts->open_count,'urgent'=>(int)$counts->urgent_count,'online'=>DB::table('central_installations as i')->join('central_clients as c','c.id','=','i.client_id')->where('c.status','active')->whereNotNull('i.token_hash')->where('i.last_seen_at','>=',now()->subMinutes(35))->count()];
     }
     public function installations(Request $r) {
         $d=$r->validate(['q'=>'nullable|string|max:100','page'=>'sometimes|integer|min:1|max:10000']);
@@ -24,7 +24,7 @@ final class SupportAdminController {
         $url=(string)config('central.installation_api_url');
         $parts=parse_url($url); $local=app()->environment('local','testing');
         abort_unless($parts && !isset($parts['user']) && !isset($parts['pass']) && !isset($parts['query']) && !isset($parts['fragment']) && ($parts['path']??'')==='/api/central/installations' && strtolower($parts['host']??'')===strtolower((string)config('central.admin_host')) && (($parts['scheme']??'')==='https'||($local&&($parts['scheme']??'')==='http'&&in_array($parts['host']??'',['localhost','127.0.0.1'],true))),422,'Configure the central installation API URL first.');
-        return DB::transaction(function() use($r,$id,$url){$c=Support::client($id);abort_if($c->status==='archived',409,'Archived business.');$token=bin2hex(random_bytes(32));
+        return DB::transaction(function() use($r,$id,$url){$c=Support::client($id);abort_if(!in_array($c->status,['planned','active'],true),409,'Only planned or active businesses can pair.');$token=bin2hex(random_bytes(32));
             DB::table('central_installations')->updateOrInsert(['client_id'=>$id],['token_hash'=>hash('sha256',$token),'last_seen_at'=>null,'reported_version'=>null,'backup_status'=>null,'backup_at'=>null,'created_at'=>now(),'updated_at'=>now()]);
             $this->audit($r,'installation.token_rotated',$id);
             return ['code'=>$c->code,'token'=>$token,'api_url'=>$url,'configuration'=>"PG_DEPLOYMENT_MODE=client\nPG_CLIENT_ID={$c->code}\nPG_CENTRAL_API_URL={$url}\nPG_INSTALLATION_TOKEN={$token}\nPG_SOFTWARE_VERSION=".config('central.support_version')];

@@ -8,7 +8,7 @@ use Illuminate\Validation\ValidationException;
 
 final class RegistryController
 {
-    private const STATUSES = ['planned','active','paused','archived'];
+    private const STATUSES = ['planned','active','paused','suspended','archived','pending_deletion','deleted'];
     private const ENQUIRY_STATES = ['new','contacted','qualified','converted','closed'];
     private function audit(Request $request, string $action, int $id): void
     {
@@ -22,7 +22,7 @@ final class RegistryController
         $renewals = DB::table('central_clients')->whereIn('status',['planned','active','paused'])->where(function ($q) use ($until) { $q->where('hosting_renewal','<=',$until)->orWhere('maintenance_renewal','<=',$until); });
         $receipts = DB::table('central_receipts')->whereNull('voided_at');
         return [
-            'clients'=>DB::table('central_clients')->where('status','!=','archived')->count(),
+            'clients'=>DB::table('central_clients')->whereNotIn('status',['archived','pending_deletion','deleted'])->count(),
             'active'=>DB::table('central_clients')->where('status','active')->count(),
             'enquiries'=>DB::table('central_enquiries')->where('status','new')->count(),
             'renewals'=>(clone $renewals)->count(),
@@ -38,7 +38,7 @@ final class RegistryController
         $q=DB::table('central_clients'); $term=$this->search($request);
         $status=$request->validate(['status'=>['nullable',Rule::in(self::STATUSES)]])['status']??null;
         if ($term !== '') $q->where(function($q) use ($term) { foreach (['name','code','slug','owner_name','city'] as $column) $q->orWhere($column,'like','%'.$term.'%'); });
-        if ($status) $q->where('status',$status);
+        if ($status) $q->where('status',$status); else $q->where('status','!=','deleted');
         return $q->latest('id')->paginate(20,['*'],'page',$this->page($request));
     }
     private function clientData(Request $request, ?int $id): array
@@ -55,8 +55,8 @@ final class RegistryController
         if ($id !== null) abort_unless(DB::table('central_clients')->where('id',$id)->exists(),404);
         $data=$this->clientData($request,$id);
         $id=DB::transaction(function() use($request,$id,$data) {
-            if ($id === null) { $id=DB::table('central_clients')->insertGetId($data+['code'=>'PG-'.strtoupper(Str::random(10)),'created_at'=>now(),'updated_at'=>now()]); $this->audit($request,'client.created',$id); }
-            else { DB::table('central_clients')->where('id',$id)->update($data+['updated_at'=>now()]); $this->audit($request,'client.updated',$id); }
+            if ($id === null) { abort_unless(in_array($data['status'],['planned','active'],true),422,'Register a planned or active business.'); $id=DB::table('central_clients')->insertGetId($data+['code'=>'PG-'.strtoupper(Str::random(10)),'created_at'=>now(),'updated_at'=>now()]); $this->audit($request,'client.created',$id); }
+            else { $current=DB::table('central_clients')->where('id',$id)->lockForUpdate()->first(); abort_unless($current && $current->status!=='deleted' && $data['status']===$current->status,409,'Change business status using Business lifecycle.'); DB::table('central_clients')->where('id',$id)->update($data+['updated_at'=>now()]); $this->audit($request,'client.updated',$id); }
             return $id;
         });
         return DB::table('central_clients')->where('id',$id)->first();

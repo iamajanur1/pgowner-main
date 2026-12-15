@@ -39,6 +39,10 @@ export interface Invoice {
 
 export interface FinanceData {
     invoices: Invoice[];
+    pending_count: number;
+    payment_demo: boolean;
+    deposit?: DepositData;
+    deposit_claims: DepositClaim[];
     upi_id: string | null;
     business_name: string;
     late_daily_paise: number;
@@ -46,11 +50,36 @@ export interface FinanceData {
     late_grace_days: number;
 }
 
+export interface DepositClaim {
+    id: number;
+    amount_paise: number;
+    method: 'upi' | 'cash';
+    status: 'pending' | 'confirmed' | 'rejected';
+    utr: string | null;
+    review_note?: string | null;
+    tenant_name?: string;
+    tenant_id?: number;
+}
+
 export interface DepositData {
+    tenant_id: number;
+    resident_name: string;
+    claims: DepositClaim[];
+    upi_id: string | null;
+    business_name: string;
+    payment_demo: boolean;
+    agreed_paise: number;
+    received_paise: number;
+    pending_paise: number;
+    refunded_paise: number;
+    deducted_paise: number;
+    active: boolean;
     balance_paise: number;
     transactions: {
         id: number;
         kind: string;
+        method?: string | null;
+        utr?: string | null;
         amount_paise: number;
         note: string;
         created_at: string;

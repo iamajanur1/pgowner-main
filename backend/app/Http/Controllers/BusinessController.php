@@ -33,7 +33,7 @@ final class BusinessController
         $deposit = (int) ($depositRows['received'] ?? 0) - (int) ($depositRows['refunded'] ?? 0) - (int) ($depositRows['deduction'] ?? 0);
         $totalBeds = DB::table('beds')->count();
         $occupied = DB::table('occupancies')->count();
-        $pending = DB::table('payments')->where('status', 'pending')->count();
+        $pending = DB::table('payments')->where('status', 'pending')->count() + DB::table('deposit_payment_claims')->where('status', 'pending')->count();
         return [
             'billed_paise' => $billed, 'paid_against_bills_paise' => $paidAgainstBills,
             'received_paise' => $received, 'expenses_paise' => $cost, 'surplus_paise' => $received - $cost,
@@ -142,6 +142,6 @@ final class BusinessController
         $paid = DB::table('payments')->where('status', 'confirmed')->selectRaw('invoice_id, SUM(amount_paise) AS paid')->groupBy('invoice_id');
         $charges = DB::table('invoice_items')->selectRaw('invoice_id, SUM(amount_paise) AS billed')->groupBy('invoice_id');
         $overdue = DB::table('invoices as i')->joinSub($charges, 'c', 'c.invoice_id', '=', 'i.id')->leftJoinSub($paid, 'p', 'p.invoice_id', '=', 'i.id')->where('i.due_on', '<', now()->toDateString())->whereRaw('c.billed > COALESCE(p.paid, 0)')->count();
-        return ['overdue' => $overdue, 'enquiries' => DB::table('enquiries')->where('status', 'new')->count(), 'payments' => DB::table('payments')->where('status', 'pending')->count(), 'moveout' => DB::table('moveout_notices')->where('status', 'pending')->count()];
+        return ['overdue' => $overdue, 'enquiries' => DB::table('enquiries')->where('status', 'new')->count(), 'payments' => DB::table('payments')->where('status', 'pending')->count() + DB::table('deposit_payment_claims')->where('status', 'pending')->count(), 'moveout' => DB::table('moveout_notices')->where('status', 'pending')->count()];
     }
 }

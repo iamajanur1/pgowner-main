@@ -7,6 +7,8 @@ import { registerPwa } from './modules/pwa/InstallApp';
 import App from './App';
 import './styles.css';
 import './modules/pwa/pwa.css';
+import './modules/finance/step-one.css';
+import './modules/owner/step-two.css';
 
 const client = new QueryClient({
     defaultOptions: {

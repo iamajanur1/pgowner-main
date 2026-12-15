@@ -13,11 +13,11 @@ final class InstallationController {
         $client=DB::table('central_clients')->where('code',$code)->first(); abort_unless($client,401);
         $hash=hash('sha256',$token);
         $valid=DB::table('central_installations')->where('client_id',$client->id)->value('token_hash');
-        abort_unless(is_string($valid)&&hash_equals($valid,$hash)&&$client->status!=='archived',401);
+        abort_unless(is_string($valid)&&hash_equals($valid,$hash)&&$client->status==='active',401);
         $d=$r->validate(['cursor'=>'required|integer|min:0','announcement_cursor'=>'required|integer|min:0','version'=>'required|string|max:40','backup_status'=>['required',Rule::in(['disabled','not_reported','available','stale'])],'backup_at'=>'nullable|date_format:Y-m-d H:i:s','event'=>'nullable|array','event.uuid'=>'required_with:event|uuid','event.ticket_uuid'=>'required_with:event|uuid','event.kind'=>['required_with:event',Rule::in(['create','reply'])],'event.subject'=>'required_if:event.kind,create|string|max:150','event.category'=>['required_if:event.kind,create',Rule::in(SupportPayload::CATEGORIES)],'event.priority'=>['required_if:event.kind,create',Rule::in(SupportPayload::PRIORITIES)],'event.body'=>'required_with:event|string|max:4000','event.image'=>'nullable|string|max:1398104']);
         return DB::transaction(function() use($client,$hash,$d) {
             $c=Support::client($client->id); $installation=DB::table('central_installations')->where('client_id',$c->id)->first();
-            abort_unless($installation && is_string($installation->token_hash) && hash_equals($installation->token_hash,$hash) && $c->status!=='archived',401);
+            abort_unless($installation && is_string($installation->token_hash) && hash_equals($installation->token_hash,$hash) && $c->status==='active',401);
             if (!empty($d['event'])) Support::accept($c->id,$d['event']);
             // Interactive checks need not rewrite identical heartbeat metadata every few seconds.
             $backupAt=$d['backup_at']??null;

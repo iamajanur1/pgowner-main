@@ -16,3 +16,4 @@ backend/storage/app/private/*
 backend/.phpunit.result.cache
 frontend/.vite/
 docs/
+.pg-step04-backups/

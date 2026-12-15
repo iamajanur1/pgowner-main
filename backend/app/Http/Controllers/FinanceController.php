@@ -30,7 +30,7 @@ final class FinanceController
         return $value.'-01';
     }
 
-    private function data(?int $tenant, ?string $month = null): array
+    private function data(?int $tenant, ?string $month = null, bool $pendingOnly = false): array
     {
         $query = DB::table('invoices as i')->join('tenants as t', 't.id', '=', 'i.tenant_id')
             ->join('users as u', 'u.id', '=', 't.user_id')
@@ -40,6 +40,9 @@ final class FinanceController
         }
         if ($month !== null) {
             $query->where('i.month', $month);
+        }
+        if ($pendingOnly) {
+            $query->whereExists(fn ($q) => $q->selectRaw('1')->from('payments as p')->whereColumn('p.invoice_id', 'i.id')->where('p.status', 'pending'));
         }
         $invoices = $query->orderByDesc('i.month')->orderBy('u.name')->get();
         $ids = $invoices->pluck('id');
@@ -63,7 +66,10 @@ final class FinanceController
             ];
         });
         $settings = DB::table('business_settings')->where('id', 1)->first();
-        return ['invoices' => $rows, 'upi_id' => $settings->upi_id, 'business_name' => $settings->name,
+        return ['invoices' => $rows, 'payment_demo' => config('software_support.mode') === 'demo' || (bool) config('pg.public_demo'),
+            'pending_count' => $tenant === null ? DB::table('payments')->where('status', 'pending')->count() + DB::table('deposit_payment_claims')->where('status', 'pending')->count() : $payments->flatten(1)->where('status', 'pending')->count(),
+            'deposit_claims' => $tenant === null && $pendingOnly ? DB::table('deposit_payment_claims as c')->join('tenants as t', 't.id', '=', 'c.tenant_id')->join('users as u', 'u.id', '=', 't.user_id')->where('c.status', 'pending')->orderBy('c.id')->get(['c.id','c.tenant_id','c.amount_paise','c.method','c.utr','c.status','u.name as tenant_name']) : [],
+            'upi_id' => $settings->upi_id, 'business_name' => $settings->name,
             'late_daily_paise' => $settings->late_daily_paise, 'late_cap_paise' => $settings->late_cap_paise,
             'late_grace_days' => $settings->late_grace_days];
     }
@@ -71,13 +77,15 @@ final class FinanceController
     public function index(Request $request): array
     {
         $this->owner($request);
-        $input = $request->validate(['month' => 'required|date_format:Y-m']);
-        return $this->data(null, $this->month($input['month']));
+        $input = $request->validate(['pending' => 'sometimes|boolean', 'month' => ($request->boolean('pending') ? 'nullable' : 'required').'|date_format:Y-m']);
+        return $request->boolean('pending') ? $this->data(null, null, true) : $this->data(null, $this->month($input['month']));
     }
 
     public function tenantIndex(Request $request): array
     {
-        return $this->data($this->tenant($request));
+        $tenant = $this->tenant($request);
+        abort_unless($tenant, 404);
+        return $this->data($tenant) + ['deposit' => $this->depositSummary($tenant)];
     }
 
     public function generate(Request $request): array
@@ -146,7 +154,7 @@ final class FinanceController
     {
         $input = $request->validate([
             'amount' => 'required|numeric|min:0.01|max:10000000',
-            'method' => $pending ? 'required|in:upi' : 'required|in:cash,upi,bank',
+            'method' => $pending ? 'required|in:upi,cash' : 'required|in:cash,upi,bank',
             'utr' => 'nullable|required_if:method,upi,bank|string|regex:/^[A-Za-z0-9-]{6,80}$/',
             'note' => 'nullable|string|max:250', 'request_key' => 'required|uuid',
         ]);
@@ -161,12 +169,17 @@ final class FinanceController
             }
             $this->billing->assessInvoice($invoice, CarbonImmutable::today());
             $amount = BillingMath::paise($input['amount']);
+            if ($amount <= 0) $this->billing->fail('amount', 'Enter a positive amount.');
             $totals = $this->billing->totals($id);
             if ($amount > $totals['balance_paise']) {
                 $this->billing->fail('amount', 'Payment exceeds the current balance. Refresh the invoice.');
             }
-            $utr = empty($input['utr']) ? null : strtoupper($input['utr']);
-            if ($utr && DB::table('payments')->where('utr', $utr)->exists()) {
+            // Resolve a claimed payment before recording another against the same bill.
+            if (DB::table('payments')->where('invoice_id', $id)->where('status', 'pending')->exists()) {
+                $this->billing->fail('amount', 'A payment is awaiting verification. Review it before recording another.');
+            }
+            $utr = $input['method'] === 'cash' || empty($input['utr']) ? null : strtoupper($input['utr']);
+            if ($utr && (DB::table('payments')->where('utr', $utr)->exists() || DB::table('deposit_payment_claims')->where('utr', $utr)->exists() || DB::table('deposit_transactions')->where('utr', $utr)->exists())) {
                 $this->billing->fail('utr', 'This reference has already been recorded. Contact the owner if needed.');
             }
             $payment = DB::table('payments')->insertGetId([
@@ -184,11 +197,11 @@ final class FinanceController
     public function review(Request $request, int $id): array
     {
         $this->owner($request);
-        $input = $request->validate(['decision' => 'required|in:confirmed,rejected', 'note' => 'required|string|max:250']);
+        $input = $request->validate(['decision' => 'required|in:confirmed,rejected', 'note' => 'nullable|required_if:decision,rejected|string|max:250']);
         DB::transaction(function () use ($request, $id, $input) {
             $this->billing->lock();
             $payment = DB::table('payments')->where('id', $id)->first();
-            abort_unless($payment && in_array($payment->status, ['pending', 'rejected'], true), 409, 'Payment cannot be reviewed in its current state.');
+            abort_unless($payment && $payment->status === 'pending', 409, 'Payment cannot be reviewed in its current state.');
             if ($input['decision'] === 'confirmed') {
                 $invoice = DB::table('invoices')->where('id', $payment->invoice_id)->first();
                 $this->billing->assessInvoice($invoice, CarbonImmutable::today());
@@ -196,7 +209,7 @@ final class FinanceController
                     $this->billing->fail('decision', 'Amount exceeds outstanding balance. Reconcile this transfer before confirmation.');
                 }
             }
-            DB::table('payments')->where('id', $id)->update(['status' => $input['decision'], 'note' => $input['note'],
+            DB::table('payments')->where('id', $id)->update(['status' => $input['decision'], 'note' => $input['note'] ?? 'Verified by owner against actual receipt of funds',
                 'receipt_snapshot' => $input['decision'] === 'confirmed' ? app(ResidentOperations::class)->receiptSnapshot((int) $payment->invoice_id, (int) $payment->amount_paise) : null,
                 'confirmed_at' => $input['decision'] === 'confirmed' ? now() : null, 'updated_at' => now()]);
             $this->billing->audit($request->user()->id, 'payment_'.$input['decision'], 'payment', $id);
@@ -221,18 +234,42 @@ final class FinanceController
         return ['ok' => true];
     }
 
+    private function depositSummary(int $id): array
+    {
+        $stay = DB::table('tenancies')->where('tenant_id', $id)->latest('id')->first();
+        $transactions = DB::table('deposit_transactions')->where('tenant_id', $id)->latest('id')->get();
+        $agreed = BillingMath::paise($stay->agreed_deposit ?? 0);
+        $received = (int) $transactions->where('kind', 'received')->sum('amount_paise');
+        $held = $this->billing->depositBalance($id);
+        $active = DB::table('occupancies')->where('tenant_id', $id)->exists();
+        return [
+            'tenant_id' => $id, 'resident_name' => DB::table('tenants as t')->join('users as u', 'u.id', '=', 't.user_id')->where('t.id', $id)->value('u.name'), 'agreed_paise' => $agreed, 'received_paise' => $received,
+            'business_name' => DB::table('business_settings')->where('id', 1)->value('name'),
+            'payment_demo' => config('software_support.mode') === 'demo' || (bool) config('pg.public_demo'),
+            'pending_paise' => $active ? max(0, $agreed - $received) : 0,
+            'balance_paise' => $held, 'active' => $active,
+            'refunded_paise' => (int) $transactions->where('kind', 'refunded')->sum('amount_paise'),
+            'deducted_paise' => (int) $transactions->where('kind', 'deduction')->sum('amount_paise'),
+            'claims' => DB::table('deposit_payment_claims')->where('tenant_id', $id)->latest('id')->get(['id','amount_paise','method','status','utr','review_note']),
+            'upi_id' => DB::table('business_settings')->where('id', 1)->value('upi_id'),
+            'transactions' => $transactions->map(fn ($row) => [
+                'id' => $row->id, 'kind' => $row->kind, 'amount_paise' => $row->amount_paise,
+                'note' => $row->note, 'created_at' => $row->created_at, 'method' => $row->method, 'utr' => $row->utr,
+            ])->values(),
+        ];
+    }
+
     public function deposits(Request $request, int $id): array
     {
         $this->owner($request);
         abort_unless(DB::table('tenants')->where('id', $id)->exists(), 404);
-        return ['balance_paise' => $this->billing->depositBalance($id),
-            'transactions' => DB::table('deposit_transactions')->where('tenant_id', $id)->latest('id')->get()];
+        return $this->depositSummary($id);
     }
 
     public function deposit(Request $request, int $id): array
     {
         $this->owner($request);
-        $input = $request->validate(['kind' => 'required|in:received,refunded,deduction', 'amount' => 'required|numeric|min:0.01|max:10000000', 'note' => 'required|string|max:250', 'request_key' => 'required|uuid']);
+        $input = $request->validate(['kind' => 'required|in:received,refunded,deduction,revise', 'amount' => 'required|numeric|min:0|max:10000000', 'note' => 'required|string|max:250', 'request_key' => 'required|uuid', 'method' => 'nullable|in:upi,cash,bank', 'utr' => 'nullable|required_if:method,upi,bank|string|regex:/^[A-Za-z0-9-]{6,80}$/']);
         DB::transaction(function () use ($request, $id, $input) {
             $this->billing->lock();
             abort_unless(DB::table('tenants')->where('id', $id)->exists(), 404);
@@ -242,10 +279,37 @@ final class FinanceController
                 return;
             }
             $amount = BillingMath::paise($input['amount']);
-            if ($input['kind'] !== 'received' && $amount > $this->billing->depositBalance($id)) {
+            if (DB::table('deposit_payment_claims')->where('request_key', $input['request_key'])->exists()) abort(409, 'Request already recorded.');
+            $summary = $this->depositSummary($id);
+            if (in_array($input['kind'], ['received','revise'], true) && $summary['claims']->contains('status', 'pending')) {
+                $this->billing->fail('amount', 'Review the pending deposit claim first.');
+            }
+            if ($input['kind'] === 'revise') {
+                abort_unless($summary['active'], 409, 'Only an active stay can be revised.');
+                $stay = DB::table('tenancies')->where('tenant_id', $id)->latest('id')->first();
+                // A revision changes the obligation, never the actual money held.
+                DB::table('tenancies')->where('id', $stay->id)->update(['agreed_deposit' => number_format($amount / 100, 2, '.', ''), 'updated_at' => now()]);
+                $this->billing->audit($request->user()->id, 'deposit_agreement_revised', 'tenant', $id);
+                // Record the agreement change separately from cash flows; zero-valued entry preserves the reason and idempotency.
+                DB::table('deposit_transactions')->insert([
+                    'tenant_id' => $id, 'recorded_by' => $request->user()->id, 'kind' => 'revision', 'amount_paise' => 0,
+                    'note' => substr('Agreed: '.number_format($summary['agreed_paise']/100, 2, '.', '').' → '.number_format($amount/100, 2, '.', '').' · '.$input['note'], 0, 250),
+                    'request_key' => $input['request_key'], 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                return;
+            }
+            if ($amount <= 0) $this->billing->fail('amount', 'Enter a positive amount.');
+            if ($input['kind'] === 'received' && (!$summary['active'] || $amount > $summary['pending_paise'])) {
+                $this->billing->fail('amount', 'Deposit exceeds the agreed amount remaining. Revise the agreement explicitly if necessary.');
+            }
+            if ($input['kind'] !== 'received' && $amount > $summary['balance_paise']) {
                 $this->billing->fail('amount', 'Amount exceeds the deposit actually held.');
             }
+            $method = $input['kind'] === 'received' ? ($input['method'] ?? null) : null;
+            $utr = in_array($method, ['upi','bank'], true) ? strtoupper($input['utr']) : null;
+            if ($utr && (DB::table('payments')->where('utr', $utr)->exists() || DB::table('deposit_payment_claims')->where('utr', $utr)->exists() || DB::table('deposit_transactions')->where('utr', $utr)->exists())) $this->billing->fail('utr', 'This reference has already been recorded.');
             $entry = DB::table('deposit_transactions')->insertGetId([
+                'method' => $method, 'utr' => $utr,
                 'tenant_id' => $id, 'recorded_by' => $request->user()->id, 'kind' => $input['kind'],
                 'amount_paise' => $amount, 'note' => $input['note'], 'request_key' => $input['request_key'],
                 'created_at' => now(), 'updated_at' => now(),
@@ -255,12 +319,68 @@ final class FinanceController
         return ['ok' => true];
     }
 
+    public function submitDeposit(Request $request): array
+    {
+        $tenant = $this->tenant($request);
+        abort_unless($tenant, 404);
+        $input = $request->validate(['amount' => 'required|numeric|min:0.01|max:10000000', 'method' => 'required|in:upi,cash', 'utr' => 'nullable|required_if:method,upi|string|regex:/^[A-Za-z0-9-]{6,80}$/', 'request_key' => 'required|uuid']);
+        return DB::transaction(function () use ($tenant, $input, $request) {
+            $this->billing->lock();
+            $existing = DB::table('deposit_payment_claims')->where('request_key', $input['request_key'])->first();
+            if ($existing) {
+                abort_unless((int) $existing->tenant_id === $tenant, 409);
+                return ['id' => $existing->id];
+            }
+            if (DB::table('deposit_transactions')->where('request_key', $input['request_key'])->exists()) abort(409, 'Request already recorded.');
+            $summary = $this->depositSummary($tenant);
+            $amount = BillingMath::paise($input['amount']);
+            if (!$summary['active'] || $amount <= 0 || $amount > $summary['pending_paise']) $this->billing->fail('amount', 'Deposit exceeds the remaining agreed amount.');
+            if ($summary['claims']->contains('status', 'pending')) $this->billing->fail('amount', 'A deposit payment is already awaiting verification.');
+            $utr = $input['method'] === 'upi' ? strtoupper($input['utr']) : null;
+            if ($utr && (DB::table('payments')->where('utr', $utr)->exists() || DB::table('deposit_payment_claims')->where('utr', $utr)->exists() || DB::table('deposit_transactions')->where('utr', $utr)->exists())) $this->billing->fail('utr', 'This transaction reference has already been recorded.');
+            $id = DB::table('deposit_payment_claims')->insertGetId([
+                'tenant_id' => $tenant, 'recorded_by' => $request->user()->id, 'amount_paise' => $amount,
+                'method' => $input['method'], 'utr' => $utr, 'status' => 'pending', 'request_key' => $input['request_key'],
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->billing->audit($request->user()->id, 'deposit_claim_submitted', 'deposit_claim', $id);
+            return ['id' => $id];
+        }, 3);
+    }
+
+    public function reviewDeposit(Request $request, int $id): array
+    {
+        $this->owner($request);
+        $input = $request->validate(['decision' => 'required|in:confirmed,rejected', 'note' => 'nullable|required_if:decision,rejected|string|max:200']);
+        return DB::transaction(function () use ($request, $id, $input) {
+            $this->billing->lock();
+            $claim = DB::table('deposit_payment_claims')->where('id', $id)->first();
+            abort_unless($claim && $claim->status === 'pending', 409, 'Claim already reviewed.');
+            $entry = null;
+            if ($input['decision'] === 'confirmed') {
+                $summary = $this->depositSummary((int) $claim->tenant_id);
+                // A former resident can have paid before checkout; reconcile manually rather than accepting a stale claim.
+                if (!$summary['active'] || $claim->amount_paise > $summary['pending_paise']) $this->billing->fail('decision', 'The deposit obligation changed. Reconcile before confirmation.');
+                $entry = DB::table('deposit_transactions')->insertGetId([
+                    'tenant_id' => $claim->tenant_id, 'recorded_by' => $request->user()->id, 'kind' => 'received',
+                    'method' => $claim->method, 'utr' => $claim->utr,
+                    'amount_paise' => $claim->amount_paise, 'note' => strtoupper($claim->method).($claim->utr ? ' · '.$claim->utr : '').' · Verified by owner',
+                    'request_key' => $claim->request_key, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+            DB::table('deposit_payment_claims')->where('id', $id)->update(['status' => $input['decision'], 'review_note' => $input['note'] ?? null, 'deposit_transaction_id' => $entry, 'updated_at' => now()]);
+            $this->billing->audit($request->user()->id, 'deposit_claim_'.$input['decision'], 'deposit_claim', $id);
+            return ['ok' => true];
+        }, 3);
+    }
+
     public function checkout(Request $request, int $id): array
     {
         $this->owner($request);
         $input = $request->validate(['vacant_from' => 'required|date_format:Y-m-d|before_or_equal:today']);
         DB::transaction(function () use ($request, $id, $input) {
             $settings = $this->billing->lock();
+            abort_if(DB::table('deposit_payment_claims')->where('tenant_id', $id)->where('status', 'pending')->exists(), 409, 'Review the pending deposit payment before checkout.');
             $occupancy = DB::table('occupancies')->where('tenant_id', $id)->lockForUpdate()->first();
             abort_unless($occupancy, 409, 'Resident has already moved out.');
             $stay = DB::table('tenancies')->where('id', $occupancy->tenancy_id)->first();

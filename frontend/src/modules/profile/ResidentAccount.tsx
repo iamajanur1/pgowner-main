@@ -227,7 +227,7 @@ export function ResidentAccount({ user, stay, pinForm }: Props) {
                         {missing.length > 0 ? <>
                             <div className={`ra-deadline ${profile.overdue ? 'ra-overdue' : ''}`}><Clock3 size={15}/>{profile.overdue ? 'Overdue since' : 'Please submit by'} {formatDate(profile.due_on)}</div>
                             <Button type="button" kind="outline" className="ra-continue" onClick={continueProfile}>Complete details <ArrowRight size={16}/></Button>
-                            <p className="ra-footnote">Complete later or submit directly to your owner. Portal access remains available.</p>
+                           
                         </> : <p className="ra-footnote">All recommended details received. Verification is shown separately.</p>}
                     </Panel>
                 </aside>

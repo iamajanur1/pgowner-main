@@ -1,0 +1,93 @@
+/* Step 01 — shared payment surfaces and mobile-first resident workspace. */
+.resident-rent-hero { padding: 22px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 5px 18px #102b3410; display: grid; gap: 10px; min-width: 0; }
+.rent-hero-label,.bill-due,.deposit-heading { display:flex; align-items:center; gap:8px; color:var(--muted); }
+.resident-rent-hero > strong { color:var(--text); font-size:clamp(28px,7vw,40px); line-height:1.15; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.resident-rent-hero p { margin:0; color:var(--muted); font-size:13px; }
+.resident-hero-actions .btn { width:100%; justify-content:space-between; }
+.resident-hero-summary,.mobile-amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding-top:12px; border-top:1px solid var(--line); }
+.mobile-amounts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.resident-hero-summary div,.mobile-amounts div { min-width:0; display:grid; gap:4px; }
+.resident-hero-summary small,.mobile-amounts small,.mobile-invoice-head small,.deposit-history small { display:block; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.mobile-amounts b,.resident-hero-summary b { font-size:clamp(12px,3.6vw,16px); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.resident-filter,.pay-methods { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.resident-bills-list { display:grid; gap:12px; }
+.resident-invoice-card,.mobile-invoice { display:grid; gap:12px; min-width:0; }
+.mobile-invoice { border:1px solid var(--line); padding:14px; border-radius:14px; margin-bottom:10px; }
+.mobile-invoice-head { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; }
+.mobile-invoice-head > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.mobile-invoice-head > span { flex-shrink:0; }
+.resident-invoice-card > .btn,.mobile-invoice > .btn { width:100%; }
+.verify-metric { appearance:none; display:block; background:none; border:0; color:inherit; padding:0; width:100%; min-width:0; text-align:left; font:inherit; cursor:pointer; }
+.verify-metric .metric { height:100%; }
+.verify-metric:focus-visible { outline:2px solid var(--brand); outline-offset:3px; border-radius:14px; }
+.finance-mobile-list,.resident-week-menu { display:none; }
+.payment-review-panel { padding:12px; border:1px solid var(--line); border-radius:14px; margin:12px 0; }
+.payment-review-panel h3 { margin:0 0 10px; font-size:16px; }
+.deposit-statement { display:grid; gap:12px; margin-bottom:16px; }
+.deposit-statement details,.resident-week-menu details { border:1px solid var(--line); border-radius:12px; padding:12px; }
+.deposit-statement summary,.resident-week-menu summary { cursor:pointer; font-weight:650; }
+.deposit-history { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+.deposit-history > div { flex:1; min-width:0; }
+@media(max-width:900px) {
+    .resident-shell,.resident-body,.resident-main,.resident-main .page,.resident-main .panel { min-width:0; max-width:100%; }
+    .resident-main { padding:16px 14px calc(90px + env(safe-area-inset-bottom)); }
+    .resident-topbar { gap:8px; width:100%; min-width:0; }
+    .resident-mobile-brand { min-width:0; flex:1; }
+    .resident-mobile-brand .brand { min-width:0; }
+    .resident-mobile-brand .brand > div:last-child { min-width:0; overflow:hidden; }
+    .resident-mobile-brand .brand strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+    .resident-topbar .top-actions { flex-shrink:0; }
+    .resident-bottom button { min-width:0; min-height:48px; }
+    .resident-week-menu { display:grid; gap:8px; margin-top:12px; }
+    .resident-week-table { display:none; }
+    .resident-main .ops-grid,.resident-main .resident-content-grid { grid-template-columns:minmax(0,1fr); }
+    .resident-main .page-heading h1 { font-size:26px; }
+    .resident-main .panel { padding:14px; }
+    .resident-main .detail-line { gap:12px; }
+    .resident-main .detail-line b { text-align:right; overflow-wrap:anywhere; min-width:0; }
+    .resident-main input,.resident-main textarea,.resident-main select,.dialog input,.dialog textarea,.dialog select { font-size:16px; max-width:100%; min-width:0; }
+    .resident-main .table-wrap { max-width:100%; overflow-x:auto; }
+    .finance-mobile-list { display:grid; gap:8px; }
+    .finance-desktop-list { display:none; }
+    .shell-body,.main-content,.main-content .page,.main-content .panel,.topbar { min-width:0; max-width:100%; }
+    .shell-body { width:100%; }
+    .main-content .table-wrap { max-width:100%; overflow-x:auto; }
+    .metric strong { font-size:clamp(17px,4.8vw,28px); overflow-wrap:anywhere; }
+    .finance-toolbar > * { min-width:0; max-width:100%; }
+    .dialog { max-width:100%; }
+    .finance-payment { flex-wrap:wrap; }
+    .finance-payment > div { min-width:0; overflow-wrap:anywhere; }
+    .finance-payment .btn { min-height:42px; }
+    .btn.outline { border-width:1px; }
+    .resident-main .btn,.dialog .btn { min-height:44px; white-space:normal; }
+    .resident-main .action-wrap,.dialog .action-wrap,.dialog .form-actions { flex-wrap:wrap; }
+    .resident-main .action-wrap > *,.dialog .action-wrap > *,.dialog .form-actions > * { min-width:0; }
+}
+@media(max-width:600px) {
+    .dialog { position:fixed; top:auto; bottom:0; left:0; right:0; transform:none; width:100%; max-height:calc(94dvh - env(safe-area-inset-top)); border-radius:20px 20px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom)); overflow-y:auto; }
+    .dialog .form-actions .btn { flex:1; }
+    .resident-main .profile-reminder { gap:8px; }
+    .resident-main .profile-reminder .action-wrap { justify-content:flex-start; }
+    .resident-main .room-label { overflow-wrap:anywhere; }
+    .resident-main .resident-services button { min-height:54px; }
+    .resident-filter .btn { font-size:13px; padding-inline:8px; }
+    .finance-balance strong { overflow-wrap:anywhere; font-size:clamp(24px,7vw,36px); }
+    .upi-card { min-width:0; }
+    .upi-card small { overflow-wrap:anywhere; }
+}
+@media print { .dialog { max-height:none!important; position:static!important; padding:0!important; } }
+.verify-metric .verify-label { display:block; color:var(--muted); font-size:13px; margin-bottom:6px; }
+.verify-metric strong,.verify-metric small { display:block; }
+@media(max-width:900px) {
+    .topbar .crumb { min-width:0; }
+    .topbar .crumb strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .topbar .top-actions { gap:4px; flex-shrink:0; }
+    .topbar .top-actions .icon-btn { width:36px; }
+    .resident-main .notice-item,.resident-main .ops-card,.resident-main .issue-row { overflow-wrap:anywhere; min-width:0; }
+}
+@media(max-width:600px) {
+    .dialog { animation:none; }
+    .auth-page input,.login-layout input { font-size:16px; }
+}
+.verify-metric.panel { padding:16px 17px; }
+@media(max-width:620px) { .verify-metric.panel { padding:13px; } }

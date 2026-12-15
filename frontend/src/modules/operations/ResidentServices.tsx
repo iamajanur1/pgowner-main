@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Megaphone, Utensils, DoorOpen } from 'lucide-react';
+import { CalendarDays, Megaphone, Utensils, DoorOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../api';
-import { Button, Empty, ErrorState, Field, Form, Header, Loading, Panel, Select, save } from '../../ui';
+import { Button, Empty, ErrorState, Field, Form, Header, Loading, Modal, Panel, Select, save } from '../../ui';
 import type { User, Workspace } from '../../types';
 import { today } from '../../utils';
 import { label } from './Complaints';
@@ -15,16 +15,17 @@ const meals = ['breakfast', 'lunch', 'dinner'];
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function Notices({ user, data }: { user: User; data?: Workspace }) {
+    const [publishing, setPublishing] = useState(false);
     const query = useQuery({ queryKey: ['notices', user.id], queryFn: () => api<{ notices: Notice[] }>('/operations/notices'), refetchInterval: 30000 });
     if (query.isPending) return <Loading/>;
     if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()}/>;
     return <>
-        <Header eyebrow="" title="Notices" description="Updates from your property."/>
-        {user.role !== 'tenant' && <Panel><h2>Publish announcement</h2><Form label="Publish" onSave={values => save('/operations/notices', 'POST', values, 'Notice published', () => void query.refetch())}>
+        <Header eyebrow="" title="Notices" description="Updates from your property." action={user.role !== 'tenant' && <Button icon={Plus} onClick={() => setPublishing(true)}>New notice</Button>}/>
+        {user.role !== 'tenant' && publishing && <Modal title="New notice" description="Send an announcement to your residents." onClose={() => setPublishing(false)}><Form label="Publish" onClose={() => setPublishing(false)} onSave={values => save('/operations/notices', 'POST', values, 'Notice published', () => void query.refetch(), () => setPublishing(false))}>
             {user.role === 'owner' && <Field label="Audience"><Select name="building_id"><option value="">All buildings</option>{data?.buildings.map(building => <option value={building.id} key={building.id}>{building.name}</option>)}</Select></Field>}
             <Field label="Title"><input name="title" required maxLength={140}/></Field>
             <Field label="Message"><textarea name="body" required maxLength={3000} rows={4}/></Field>
-        </Form></Panel>}
+        </Form></Modal>}
         <Panel>{query.data.notices.length ? query.data.notices.map(notice => <article key={notice.id} className="notice-item"><small>{notice.created_at.slice(0, 10)}</small><h3>{notice.title}</h3><p>{notice.body}</p></article>) : <Empty icon={Megaphone} title="No announcements" description="New notices will appear here."/>}</Panel>
     </>;
 }
@@ -55,7 +56,7 @@ export function Meals({ user }: { user: User }) {
             {tenant && <p className="muted small">Meal preferences can be changed until the day before the meal. Skipping does not automatically change rent.</p>}
         </Panel>
         {user.role === 'owner' && <Panel><h2>Set weekly menu</h2><Form label="Save menu" onSave={values => save('/operations/menu', 'PUT', values, 'Menu saved', () => void query.refetch())}><div className="form-grid"><Field label="Day"><Select name="weekday">{weekdays.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</Select></Field><Field label="Meal"><Select name="meal">{meals.map(meal => <option key={meal} value={meal}>{label(meal)}</option>)}</Select></Field></div><Field label="Menu"><input name="menu" required maxLength={250}/></Field></Form></Panel>}
-        <Panel><h2>Weekly menu</h2><div className="table-wrap"><table><thead><tr><th>Day</th>{meals.map(meal => <th key={meal}>{label(meal)}</th>)}</tr></thead><tbody>{weekdays.map((name, index) => <tr key={name}><td>{name}</td>{meals.map(meal => <td key={meal}>{result.menu.find(item => item.weekday === index + 1 && item.meal === meal)?.menu ?? '—'}</td>)}</tr>)}</tbody></table></div></Panel>
+        <Panel><h2>Weekly menu</h2>{tenant && <div className="resident-week-menu">{weekdays.map((name,index) => <details key={name} open={index+1===weekday}><summary>{name}</summary>{meals.map(meal => <div className="detail-line" key={meal}><span>{label(meal)}</span><b>{result.menu.find(item => item.weekday === index+1 && item.meal === meal)?.menu ?? "—"}</b></div>)}</details>)}</div>}<div className={`table-wrap ${tenant ? "resident-week-table" : ""}`}><table><thead><tr><th>Day</th>{meals.map(meal => <th key={meal}>{label(meal)}</th>)}</tr></thead><tbody>{weekdays.map((name, index) => <tr key={name}><td>{name}</td>{meals.map(meal => <td key={meal}>{result.menu.find(item => item.weekday === index + 1 && item.meal === meal)?.menu ?? '—'}</td>)}</tr>)}</tbody></table></div></Panel>
     </>;
 }
 

@@ -24,3 +24,5 @@ if (config('pg.backup_enabled')) {
 
 // Support synchronization and lightweight heartbeat (client installations only).
 Schedule::command('pg:support-sync')->everyFifteenMinutes()->withoutOverlapping(3);
+
+require __DIR__.'/update-console.php';

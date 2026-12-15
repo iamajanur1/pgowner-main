@@ -29,6 +29,7 @@ Route::prefix('api/central/admin')->group(function () {
     });
 });
 require __DIR__.'/support.php';
+require __DIR__.'/updates.php';
 $frontend = function () {
     $file=public_path('central-ui/index.html');
     abort_unless(is_file($file),503,'Build the central edition first.');

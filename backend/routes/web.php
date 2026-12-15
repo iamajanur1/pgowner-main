@@ -23,6 +23,7 @@ Route::prefix('api')->middleware(PrivateApi::class)->group(function () {
 
     Route::middleware(['auth:web', \App\Http\Middleware\ActiveAccount::class])->group(function () {
         require __DIR__.'/software-support.php';
+        require __DIR__.'/updates.php';
         Route::get('/tenant/profile', [ResidentProfileController::class, 'show']);
         Route::put('/tenant/profile', [ResidentProfileController::class, 'update']);
         Route::post('/tenant/profile/document', [ResidentProfileController::class, 'upload'])->middleware('throttle:15,1');
@@ -91,6 +92,8 @@ Route::prefix('api')->middleware(PrivateApi::class)->group(function () {
         Route::prefix('finance')->controller(FinanceController::class)->group(function () {
             Route::get('/invoices', 'index');
             Route::get('/my-invoices', 'tenantIndex');
+            Route::post('/deposit-submit', 'submitDeposit');
+            Route::post('/deposit-payments/{id}/review', 'reviewDeposit')->whereNumber('id');
             Route::post('/generate', 'generate');
             Route::put('/settings', 'settings');
             Route::post('/invoices/{id}/extra', 'extra')->whereNumber('id');

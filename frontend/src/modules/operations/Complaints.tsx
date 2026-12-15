@@ -92,6 +92,7 @@ export function Complaints({ user }: { user: User }) {
     if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()}/>;
     const tenant = user.role === 'tenant';
     const rows = query.data.complaints.filter(item => filter === 'all' || (filter === 'active' ? isOpen(item) : !isOpen(item)));
+    if (!tenant && filter === 'active') rows.sort((a, b) => priorities.indexOf(b.priority) - priorities.indexOf(a.priority));
     const active = query.data.complaints.find(item => item.id === selected);
     return (
         <>
